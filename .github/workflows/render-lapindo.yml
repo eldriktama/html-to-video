@@ -1,0 +1,59 @@
+name: Render Lumpur Lapindo MP4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install FFmpeg and Indonesian font support
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+          ffmpeg -hide_banner -encoders | grep -q libx264
+
+      - name: Install renderer dependencies
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Check project assets
+        run: |
+          test -f projects/lumpur-lapindo/index.html
+          test -f projects/lumpur-lapindo/assets/VO.wav || {
+            echo "::error::VO.wav belum ada. Upload file VO.wav ke projects/lumpur-lapindo/assets/VO.wav."
+            exit 1
+          }
+
+      - name: Render 120-second vertical MP4
+        run: |
+          mkdir -p dist
+          node scripts/render-video-seek.js projects/lumpur-lapindo/index.html \
+            --duration=120 --fps=30 --width=1080 --height=1920 \
+            --audio=projects/lumpur-lapindo/assets/VO.wav --audio-fit=pad \
+            --concurrency=1 --settle=2 \
+            --out=dist/lumpur_lapindo_1080x1920.mp4
+
+      - name: Verify output
+        run: |
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json dist/lumpur_lapindo_1080x1920.mp4
+          ffprobe -v error -show_entries format=duration -of csv=p=0 dist/lumpur_lapindo_1080x1920.mp4
+
+      - name: Upload MP4 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumpur-lapindo-1080x1920-mp4
+          path: dist/lumpur_lapindo_1080x1920.mp4
+          if-no-files-found: error
+          retention-days: 14
